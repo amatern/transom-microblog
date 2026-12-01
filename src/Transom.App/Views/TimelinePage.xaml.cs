@@ -29,6 +29,12 @@ public sealed partial class TimelinePage : Page
         // again whenever the list changes (M-2's tall-window case).
         ViewModel.Items.CollectionChanged += (_, _) => DispatcherQueue.TryEnqueue(LoadOlderIfNearBottom);
         Loaded += Page_Loaded;
+#if DEBUG
+        // Debug builds only: Ctrl+Shift+P polls now, so the pill can be checked without waiting 2 minutes.
+        var pollNow = new KeyboardAccelerator { Key = Windows.System.VirtualKey.P, Modifiers = Windows.System.VirtualKeyModifiers.Control | Windows.System.VirtualKeyModifiers.Shift };
+        pollNow.Invoked += PollNowAccelerator_Invoked;
+        KeyboardAccelerators.Add(pollNow);
+#endif
     }
 
     // NavigationCacheMode="Required" keeps this instance, so Loaded fires on every return to the
@@ -65,6 +71,26 @@ public sealed partial class TimelinePage : Page
             ViewModel.RefreshErrorMessage = "Stopped checking for new posts. Use Refresh (F5) to check manually.";
         }
     }
+
+#if DEBUG
+    private async void PollNowAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        try
+        {
+            args.Handled = true;
+            await ViewModel.PollOnceAsync(_polling.Token);
+        }
+        catch (OperationCanceledException) when (_polling.IsCancellationRequested)
+        {
+            // The page is going away; nothing to report.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "The debug poll failed");
+            ViewModel.RefreshErrorMessage = ComposerErrorMessages.Describe(ex);
+        }
+    }
+#endif
 
     private void RefreshAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
