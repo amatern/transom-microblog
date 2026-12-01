@@ -40,12 +40,22 @@ internal static class HostBuilderExtensions
                 client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             }).AddHttpMessageHandler<RedactingLoggingHandler>();
 
+            services.AddHttpClient<TimelineClient>(client =>
+            {
+                client.BaseAddress = new Uri("https://micro.blog");
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+            }).AddHttpMessageHandler<RedactingLoggingHandler>();
+
             services.AddSingleton<ICredentialStore, PasswordVaultCredentialStore>();
             services.AddSingleton<IComposerSettings, LocalSettingsComposerSettings>();
             services.AddSingleton<IImageProcessor, WicImageProcessor>();
             services.AddSingleton<AccountStateService>();
             services.AddTransient<IBlogProvider>(sp => new MicroBlogProvider(
                 sp.GetRequiredService<MicropubClient>(),
+                sp.GetRequiredService<ICredentialStore>(),
+                CredentialAccounts.Default));
+            services.AddTransient<ITimelineProvider>(sp => new MicroBlogTimelineProvider(
+                sp.GetRequiredService<TimelineClient>(),
                 sp.GetRequiredService<ICredentialStore>(),
                 CredentialAccounts.Default));
 
