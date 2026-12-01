@@ -245,6 +245,7 @@ public class HtmlContentParserTests
 
         Assert.True(content.HasUnsupportedContent);
         Assert.DoesNotContain("fallback", content.ToPlainText());
+        Assert.Equal(html.Substring(3, html.IndexOf("</p>", StringComparison.Ordinal) - 3), content.ToPlainText());
         Assert.Single(content.Blocks);
     }
 
@@ -285,6 +286,7 @@ public class HtmlContentParserTests
 
         var content = HtmlContentParser.Parse(html);
 
+        Assert.True(content.HasUnsupportedContent);
         Assert.Contains("deep", content.ToPlainText());
     }
 
@@ -309,5 +311,80 @@ public class HtmlContentParserTests
 
         Assert.Equal("First paragraph. item", content.ToPlainText());
         Assert.Equal("First…", content.ToPlainText(maxLength: 6));
+    }
+
+    [Theory]
+    [InlineData("<span>", "</span>")]
+    [InlineData("<div>", "</div>")]
+    [InlineData("<blockquote>", "</blockquote>")]
+    [InlineData("<ul><li>", "</li></ul>")]
+    [InlineData("<b><a href=\"https://x.example/\">", "</a></b>")]
+    public void HostileNesting_100000Deep_DoesNotCrash_AndTextSurvives(string open, string close)
+    {
+        var html = string.Concat(Enumerable.Repeat(open, 100_000)) + "deep" + string.Concat(Enumerable.Repeat(close, 100_000));
+
+        var content = HtmlContentParser.Parse(html);
+
+        Assert.True(content.HasUnsupportedContent);
+        Assert.Contains("deep", content.ToPlainText());
+    }
+
+    [Fact]
+    public void HostileNesting_InsidePre_100000Deep_DoesNotCrash()
+    {
+        var html = "<pre>" + string.Concat(Enumerable.Repeat("<span>", 100_000)) + "deep" + string.Concat(Enumerable.Repeat("</span>", 100_000)) + "</pre>";
+
+        var content = HtmlContentParser.Parse(html);
+
+        Assert.Contains("deep", content.ToPlainText());
+    }
+
+    [Theory]
+    [InlineData("<center><table><tr><td>cell</td></tr></table></center>")]
+    [InlineData("<span><table><tr><td>cell</td></tr></table></span>")]
+    [InlineData("<a href=\"https://x.example/\"><table><tr><td>cell</td></tr></table></a>")]
+    [InlineData("<font><table><tbody><tr><th>cell</th></tr></tbody></table></font>")]
+    public void TableInInlineContext_IsFlagged_TextKept(string html)
+    {
+        var content = HtmlContentParser.Parse(html);
+
+        Assert.True(content.HasUnsupportedContent);
+        Assert.Contains("cell", content.ToPlainText());
+    }
+
+    [Fact]
+    public void DuplicateImages_AreListedOnce()
+    {
+        var content = HtmlContentParser.Parse("""<img src="https://x.example/a.png" alt="one"><img src="https://x.example/a.png" alt="two">""");
+
+        Assert.Equal(new RichImage("https://x.example/a.png", "one"), Assert.Single(content.Images));
+    }
+
+    [Fact]
+    public void UppercaseTags_AreRecognised()
+    {
+        var content = HtmlContentParser.Parse("""<P>Hi <STRONG>there</STRONG> <A HREF="https://x.example/">link</A></P><BLOCKQUOTE><P>q</P></BLOCKQUOTE>""");
+
+        var paragraph = Assert.IsType<RichParagraph>(content.Blocks[0]);
+        Assert.Equal(new RichText("there", RichStyle.Bold), paragraph.Inlines[1]);
+        Assert.IsType<RichLink>(paragraph.Inlines[3]);
+        Assert.IsType<RichQuote>(content.Blocks[1]);
+    }
+
+    [Fact]
+    public void ParagraphInsideLink_KeepsTheText()
+    {
+        var content = HtmlContentParser.Parse("""<a href="https://x.example/"><p>inside</p></a>""");
+
+        Assert.Equal("inside", content.ToPlainText());
+    }
+
+    [Fact]
+    public void SchemeRelativeUrl_WithBase_ResolvesToHttps()
+    {
+        var content = HtmlContentParser.Parse("""<p><a href="//cdn.example/x">l</a></p><img src="//cdn.example/i.png">""", PostUrl);
+
+        Assert.Equal("https://cdn.example/x", Assert.IsType<RichLink>(Assert.Single(SingleParagraph(content).Inlines)).Href);
+        Assert.Equal("https://cdn.example/i.png", Assert.Single(content.Images).Url);
     }
 }

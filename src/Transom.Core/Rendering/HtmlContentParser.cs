@@ -10,6 +10,11 @@ public static partial class HtmlContentParser
 {
     private const int MaxDepth = 32;
 
+    // HtmlAgilityPack's parser is super-linear in nesting depth (about 8 s at 20,000 levels) and its
+    // own tree walks are recursive (they overflow the stack from about 10,000 levels), so a hostile
+    // document must be stopped while parsing. Real posts nest a handful of levels.
+    private const int MaxParseNesting = 256;
+
     private static readonly HashSet<string> Dropped = new(StringComparer.OrdinalIgnoreCase)
         { "script", "style", "template", "noscript", "head", "title", "meta", "link" };
 
@@ -35,17 +40,83 @@ public static partial class HtmlContentParser
             return RichContent.Empty;
         }
 
-        var document = new HtmlDocument();
-        document.LoadHtml(html);
+        var document = new HtmlDocument { OptionMaxNestedChildNodes = MaxParseNesting };
+        try
+        {
+            document.LoadHtml(html);
+        }
+        catch (Exception)
+        {
+            // Too deeply nested (or otherwise unparseable): show the bare text and offer Open in browser.
+            return PlainTextFallback(html);
+        }
+
         var context = new Context(baseUri);
         var blocks = context.ParseBlocks(document.DocumentNode.ChildNodes, depth: 0);
         return new RichContent(blocks, context.Images, context.HasUnsupportedContent);
     }
 
+    private static RichContent PlainTextFallback(string html)
+    {
+        var text = Collapse(HtmlEntity.DeEntitize(StripTags(html))).Trim();
+        return text.Length == 0
+            ? new RichContent([], [], true)
+            : new RichContent([new RichParagraph([new RichText(text, RichStyle.None)])], [], true);
+    }
+
+    // Linear and non-recursive: drops everything between '<' and the next '>'.
+    private static string StripTags(string html)
+    {
+        var builder = new System.Text.StringBuilder(html.Length);
+        var inTag = false;
+        foreach (var c in html)
+        {
+            if (inTag)
+            {
+                inTag = c != '>';
+            }
+            else if (c == '<')
+            {
+                inTag = true;
+                builder.Append(' ');
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
+
+        return builder.ToString();
+    }
+
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
 
-    private static string Text(HtmlNode node) => HtmlEntity.DeEntitize(node.InnerText) ?? string.Empty;
+    // Iterative stand-in for HtmlNode.InnerText, which recurses once per nesting level. Skips
+    // comments and script/style-like content.
+    private static string Text(HtmlNode root)
+    {
+        var builder = new System.Text.StringBuilder();
+        var stack = new Stack<HtmlNode>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            if (node.NodeType == HtmlNodeType.Text)
+            {
+                builder.Append(((HtmlTextNode)node).Text);
+            }
+            else if (node.NodeType is HtmlNodeType.Element or HtmlNodeType.Document && !Dropped.Contains(node.Name))
+            {
+                for (var child = node.LastChild; child is not null; child = child.PreviousSibling)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        return HtmlEntity.DeEntitize(builder.ToString()) ?? string.Empty;
+    }
 
     private static string Collapse(string text) => Whitespace().Replace(text, " ");
 
@@ -153,7 +224,9 @@ public static partial class HtmlContentParser
                     return Children(node, style | RichStyle.Italic, depth, insideLink);
                 case "code":
                     return Children(node, style | RichStyle.Code, depth, insideLink);
-                case "td" or "th":
+                case "table" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th":
+                    // A table inside inline context (e.g. <center><table>): keep its text, flag it.
+                    HasUnsupportedContent = true;
                     return [.. Children(node, style, depth, insideLink), new RichText(" ", style)];
                 case "a":
                     var href = insideLink ? null : Resolve(HtmlEntity.DeEntitize(node.GetAttributeValue("href", string.Empty)));
