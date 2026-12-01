@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 using Transom.App.Services;
 using Transom.App.ViewModels;
@@ -13,6 +14,8 @@ using Transom.Core.Media;
 using Transom.Core.MicroBlog;
 using Transom.Core.Providers;
 using Transom.Core.Providers.MicroBlog;
+
+using Windows.Storage;
 
 namespace Transom.App;
 
@@ -45,6 +48,21 @@ internal static class HostBuilderExtensions
                 client.BaseAddress = new Uri("https://micro.blog");
                 client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
             }).AddHttpMessageHandler<RedactingLoggingHandler>();
+
+            services.AddSingleton(TimeProvider.System);
+
+            // No Authorization header: image hosts never see the Micro.blog token.
+            services.AddHttpClient(DiskImageCache.HttpClientName, client =>
+            {
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+                client.Timeout = TimeSpan.FromSeconds(30);
+            }).AddHttpMessageHandler<RedactingLoggingHandler>();
+
+            services.AddSingleton<IImageCache>(sp => new DiskImageCache(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                Path.Combine(ApplicationData.Current.LocalCacheFolder.Path, "images"),
+                sp.GetRequiredService<ILogger<DiskImageCache>>(),
+                sp.GetRequiredService<TimeProvider>()));
 
             services.AddSingleton<ICredentialStore, PasswordVaultCredentialStore>();
             services.AddSingleton<IComposerSettings, LocalSettingsComposerSettings>();
