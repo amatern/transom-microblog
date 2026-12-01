@@ -125,6 +125,83 @@ public class TimelineBufferTests
     }
 
     [Fact]
+    public void AddNewer_IdsAlreadyInItems_AreSkipped()
+    {
+        var buffer = new TimelineBuffer();
+        buffer.Reset(Page(3, 2, 1));
+
+        var added = buffer.AddNewer(Page(4, 3, 2), requestedCount: 40);
+
+        Assert.Equal(1, added);
+        Assert.Equal(new[] { "4" }, Ids(buffer.Pending));
+        Assert.Equal(new[] { "3", "2", "1" }, Ids(buffer.Items));
+    }
+
+    // A server that ignores since_id returns a full page of posts we already show: no gap, and a
+    // later single new post must not wipe the list.
+    [Fact]
+    public void AddNewer_FullPageOfKnownPosts_DoesNotFlagAGap()
+    {
+        var buffer = new TimelineBuffer();
+        buffer.Reset(FullPage(newest: 40));
+
+        buffer.AddNewer(FullPage(newest: 40), requestedCount: PageRequest.DefaultCount);
+        Assert.False(buffer.PendingHasGap);
+
+        buffer.AddNewer(Page(41), requestedCount: PageRequest.DefaultCount);
+        var result = buffer.RevealPending();
+
+        Assert.False(result.ReplacedAll);
+        Assert.Equal(PageRequest.DefaultCount + 1, buffer.Items.Count);
+        Assert.Equal("41", buffer.Items[0].Id);
+    }
+
+    [Fact]
+    public void AddNewer_GapStaysSet_AcrossALaterShortPage_AndAppendsContiguously()
+    {
+        var buffer = new TimelineBuffer();
+        buffer.Reset(Page(3, 2, 1));
+        buffer.AddNewer(FullPage(newest: 100), requestedCount: PageRequest.DefaultCount);
+
+        var added = buffer.AddNewer(Page(102, 101), requestedCount: PageRequest.DefaultCount);
+
+        Assert.Equal(2, added);
+        Assert.True(buffer.PendingHasGap);
+        Assert.Equal(PageRequest.DefaultCount + 2, buffer.Pending.Count);
+        Assert.Equal(new[] { "102", "101", "100" }, Ids(buffer.Pending.Take(3)));
+    }
+
+    [Fact]
+    public void AddNewer_SecondFullPageWhileGapped_ReplacesPending()
+    {
+        var buffer = new TimelineBuffer();
+        buffer.Reset(Page(3, 2, 1));
+        buffer.AddNewer(FullPage(newest: 100), requestedCount: PageRequest.DefaultCount);
+
+        // Overlaps the old pending head (61) by one post.
+        var added = buffer.AddNewer(FullPage(newest: 200), requestedCount: PageRequest.DefaultCount);
+
+        Assert.Equal(PageRequest.DefaultCount, added);
+        Assert.Equal(PageRequest.DefaultCount, buffer.Pending.Count);
+        Assert.Equal("200", buffer.Pending[0].Id);
+        Assert.Equal("161", buffer.Pending[^1].Id);
+        Assert.Equal(PageRequest.DefaultCount, buffer.Pending.Select(i => i.Id).Distinct().Count());
+        Assert.Equal("200", buffer.NewestId);
+        Assert.True(buffer.PendingHasGap);
+
+        var result = buffer.RevealPending();
+
+        Assert.True(result.ReplacedAll);
+        Assert.Equal("200", buffer.Items[0].Id);
+        Assert.Equal("161", buffer.OldestId);
+        Assert.Equal(PageRequest.DefaultCount, buffer.Items.Count);
+
+        // The dropped pending posts are forgotten, so they de-dup correctly if they come back.
+        var older = buffer.AppendOlder(Page(100, 160));
+        Assert.Equal(new[] { "100", "160" }, Ids(older));
+    }
+
+    [Fact]
     public void RevealPending_InsertsAboveItems_InOrder_AndEmptiesPending()
     {
         var buffer = new TimelineBuffer();
@@ -185,8 +262,10 @@ public class TimelineBufferTests
     public void Generation_ChangesOnResetAndClear_NotOnAppendOrPlainReveal()
     {
         var buffer = new TimelineBuffer();
+        var beforeReset = buffer.Generation;
         buffer.Reset(Page(3));
         var afterReset = buffer.Generation;
+        Assert.NotEqual(beforeReset, afterReset);
 
         buffer.AppendOlder(Page(2));
         buffer.AddNewer(Page(4), requestedCount: 40);

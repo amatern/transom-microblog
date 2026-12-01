@@ -10,7 +10,8 @@ public sealed record RevealResult(IReadOnlyList<TimelineItem> Revealed, bool Rep
 /// The timeline's paging state: the posts shown (<see cref="Items"/>) and the new posts that have
 /// arrived but aren't shown yet (<see cref="Pending"/>, behind the "N new posts" pill, SPEC.md
 /// §4.1). Every post id appears at most once across both. New posts only ever enter
-/// <see cref="Pending"/>, so a poll can't move what the user is reading.
+/// <see cref="Pending"/>, so a poll can't move what the user is reading. Not thread-safe:
+/// single-threaded (UI) use only.
 /// </summary>
 public sealed class TimelineBuffer
 {
@@ -84,11 +85,47 @@ public sealed class TimelineBuffer
     }
 
     /// <summary>Adds a newer page (from <c>since_id</c>) to <see cref="Pending"/>, skipping posts
-    /// already present. A page of <paramref name="requestedCount"/> or more may not reach back to
-    /// what's shown, so it flags <see cref="PendingHasGap"/>.</summary>
+    /// already present. A page of <paramref name="requestedCount"/> or more that brings in new posts
+    /// may not reach back to what's shown, so it flags <see cref="PendingHasGap"/>. When the flag is
+    /// already set and another full page arrives, that page is the newest and replaces
+    /// <see cref="Pending"/> (a gap reveal replaces the list anyway), so no unrecorded hole remains.</summary>
     /// <returns>How many posts were new.</returns>
     public int AddNewer(TimelinePage page, int requestedCount)
     {
+        var full = page.Items.Count >= requestedCount;
+
+        if (PendingHasGap && full)
+        {
+            var pendingIds = _pending.Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var replacement = new List<TimelineItem>();
+            foreach (var item in page.Items)
+            {
+                var shown = _ids.Contains(item.Id) && !pendingIds.Contains(item.Id);
+                if (!shown && seen.Add(item.Id))
+                {
+                    replacement.Add(item);
+                }
+            }
+
+            if (replacement.Count > 0)
+            {
+                foreach (var id in pendingIds)
+                {
+                    _ids.Remove(id);
+                }
+
+                foreach (var item in replacement)
+                {
+                    _ids.Add(item.Id);
+                }
+
+                _pending.Clear();
+                _pending.AddRange(replacement);
+                return replacement.Count;
+            }
+        }
+
         var fresh = new List<TimelineItem>();
         foreach (var item in page.Items)
         {
@@ -99,7 +136,7 @@ public sealed class TimelineBuffer
         }
 
         _pending.InsertRange(0, fresh);
-        if (page.Items.Count >= requestedCount)
+        if (full && fresh.Count > 0)
         {
             PendingHasGap = true;
         }
