@@ -165,9 +165,83 @@ public sealed partial class TimelinePage : Page
         }
     }
 
-    // Task 11 replaces this with the viewer dialog.
-    private Task ShowImageViewerAsync(TimelineImageViewModel image)
-        => ViewModel.Items.FirstOrDefault(i => i.Images.Contains(image))?.OpenInBrowserCommand.ExecuteAsync(null) ?? Task.CompletedTask;
+    // A ContentDialog sized to the window (WinUI caps dialogs at 548 px unless the dialog's own
+    // resources say otherwise): full-size image, alt text, Previous/Next (and Left/Right) for
+    // multi-photo posts, "Open original" and "Close" (Esc). Modal, so no second dialog can start.
+    private async Task ShowImageViewerAsync(TimelineImageViewModel start)
+    {
+        var current = start;
+        var image = new Image { Stretch = Stretch.Uniform, MaxHeight = XamlRoot.Size.Height * 0.5 };
+        // Cap the decode so a huge original can't cost hundreds of MB; it's still sharper than the window.
+        Rendering.CachedImage.SetDecodePixelWidth(image, 2400);
+        var alt = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = XamlRoot.Size.Width * 0.8 };
+        var position = new TextBlock { Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
+        var multiple = start.Total > 1 ? Visibility.Visible : Visibility.Collapsed;
+        var previous = new Button { Content = "Previous", Visibility = multiple };
+        var next = new Button { Content = "Next", Visibility = multiple };
+        AutomationProperties.SetName(previous, "Previous image");
+        AutomationProperties.SetName(next, "Next image");
+
+        void Show(TimelineImageViewModel shown)
+        {
+            current = shown;
+            Rendering.CachedImage.SetUrl(image, shown.Url);
+            AutomationProperties.SetName(image, shown.AltTextOrPlaceholder);
+            alt.Text = shown.AltTextOrPlaceholder;
+            position.Text = shown.Total > 1 ? $"{shown.Position} of {shown.Total}" : string.Empty;
+            previous.IsEnabled = shown.Position > 1;
+            next.IsEnabled = shown.Position < shown.Total;
+        }
+
+        previous.Click += (_, _) => Show(current.Siblings[current.Position - 2]);
+        next.Click += (_, _) => Show(current.Siblings[current.Position]);
+
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(image);
+        content.Children.Add(alt);
+        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = multiple };
+        navigation.Children.Add(previous);
+        navigation.Children.Add(position);
+        navigation.Children.Add(next);
+        content.Children.Add(navigation);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Image",
+            Content = new ScrollViewer { Content = content },
+            PrimaryButtonText = "Open original",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = XamlRoot.Size.Width * 0.9;
+        dialog.Resources["ContentDialogMaxHeight"] = XamlRoot.Size.Height * 0.95;
+        dialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Left && previous.IsEnabled)
+            {
+                Show(current.Siblings[current.Position - 2]);
+                e.Handled = true;
+            }
+            else if (e.Key == Windows.System.VirtualKey.Right && next.IsEnabled)
+            {
+                Show(current.Siblings[current.Position]);
+                e.Handled = true;
+            }
+        };
+
+        Show(start);
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            // The parser only emits absolute http(s) image URLs; the check keeps that true here too.
+            var opened = ImageUrlPolicy.IsHttpUrl(current.Url)
+                && await App.Host.Services.GetRequiredService<ILinkOpener>().OpenAsync(new Uri(current.Url), CancellationToken.None);
+            if (!opened)
+            {
+                ViewModel.ActionErrorMessage = "Couldn't open the image in your browser.";
+            }
+        }
+    }
 
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
     {
