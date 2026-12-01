@@ -62,8 +62,21 @@ body, image thumbnails (click → full-size viewer), actions: **Reply**, **Conve
 Behaviours:
 - Infinite scroll downward (`before_id`); pull/refresh button and auto-poll every 2 min
   (`since_id`). New items appear behind a "N new posts" pill; scroll position is preserved.
+  Decided in M3 (2026-12-01, after trying it): **new posts wait behind the pill even when the list
+  is scrolled to the top**; nothing is revealed automatically, so the post under your eyes never
+  moves. The pill sits in the Timeline header row (never over post text); Refresh, F5 or Ctrl+R
+  reveals pending posts. If a poll returns a full page of new posts there may be a gap before
+  them: the pill then says "N+ new posts" and revealing replaces the list with the newest page
+  instead of splicing it in.
 - Clicking @mentions opens that user's posts in-app; links open in the default browser.
-- Unread position remembered per feed across restarts.
+- Unread position remembered per feed across restarts. **Later (not built in M3).**
+
+Timeline items deferred from M3, to pick up later:
+- Remember the unread position per feed across restarts.
+- Cold start from a cached first page, so the list shows instantly while the network call runs.
+  (Cold start currently waits for the first network page; see §10.)
+- Mastodon custom-emoji shortcodes in display names show as plain text, e.g. `cygnoir :prami_pride:`.
+  Micro.blog's feed gives no emoji images for them; render or strip them when Mastodon support lands.
 
 ### 4.2 Composer
 - Multi-line text box, Markdown supported. Live character count; **Title** field appears
@@ -328,7 +341,8 @@ Rule for the codebase: **nothing outside `Providers/<name>/` may know which prov
 other than through `Capabilities` and `Limits`.
 
 ## 10. Quality bar
-- Cold start to usable timeline < 2 s on a typical machine (cached first page shown instantly).
+- Cold start to usable timeline < 2 s on a typical machine. (M3 waits for the first network page;
+  showing a cached first page instantly is deferred, see §4.1. Measured in the M3 spike: 0.7–2.7 s.)
 - Timeline scrolling stays smooth with 1,000 items (virtualized `ItemsRepeater`/`ListView`).
 - No data loss: composer text survives crashes, network failures and app closes.
 - Core library ≥ 80% line coverage; every API call has a test using recorded JSON fixtures.
@@ -342,7 +356,8 @@ other than through `Capabilities` and `Limits`.
 
 ## 12. Open questions
 1. ~~Final app name~~ — decided 2026-09-21: **Transom**, repo `transom-microblog`. Store listing: "Transom – a Micro.blog client".
-2. HTML rendering (spike 2026-12-01; **recommended, awaiting approval at Checkpoint 1**): a custom
+2. HTML rendering (spike 2026-12-01; **decided at Checkpoint 1, confirmed on screen at Checkpoint 2**: Narrator,
+   runtime light/dark switching and rendering of real posts all passed): a custom
    HTML → `RichTextBlock` converter, not WebView2. Spike code is on the unmerged `m3-spike` branch.
    Decision rule (fixed before measuring): converter wins if it (a) renders ≥ 95% of captured posts
    with no visible content loss, (b) reaches first item ≤ 2 s cold, (c) holds median ≥ 55 fps on the
