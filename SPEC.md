@@ -102,12 +102,13 @@ Transom.sln
 │   ├─ Providers/           IBlogProvider, ITimelineProvider, capabilities
 │   ├─ MicroBlog/           Micropub + JSON API clients, DTOs
 │   ├─ Media/               IImageProcessor abstraction
+│   ├─ Rendering/           HTML → RichContent parser (HtmlAgilityPack)
 │   ├─ Drafts/              local draft store (JSON files)
 │   └─ Models/              Post, TimelineItem, Author, MediaItem, Draft, BlogInfo
 ├─ src/Transom.App         WinUI 3 app (Windows App SDK, packaged MSIX)
 │   ├─ Views/ ViewModels/   MVVM (CommunityToolkit.Mvvm)
 │   ├─ Services/            credentials, image processing, tray, hotkey, notifications
-│   └─ Rendering/           HTML → RichTextBlock converter
+│   └─ Rendering/           RichContent → RichTextBlock renderer
 └─ tests/Transom.Core.Tests  xUnit; HTTP mocked
 ```
 
@@ -278,10 +279,10 @@ Tags in the 199 sampled posts: `p` 227, `a` 180, `img` 30, `blockquote` 11, `spa
 `em` 6, `code` 2, `audio` 2, `strong` 1, `div` 1. No `iframe`, `video`, `table`, `ul`/`ol`, `pre`
 or `figure` appeared, so those are covered by hand-written samples only.
 
-Rendering: `content_html` is rendered by `Rendering/HtmlToXamlConverter` into a
-`RichTextBlock`, supporting `p, br, a, strong/b, em/i, blockquote, ul/ol/li, code, img`
+Rendering: `content_html` is parsed by `Core/Rendering/HtmlContentParser` into `RichContent`, which
+`App/Rendering` renders into a `RichTextBlock`, supporting `p, br, a, strong/b, em/i, blockquote, ul/ol/li, code, pre, img`, h1–h6 (bold)
 (images become thumbnails below the text). Unknown tags degrade to their text. No scripts,
-no iframes. Items too complex to render get an **Open in browser** fallback.
+no iframes. Only absolute http(s) links and images survive (relative ones resolve against the post URL). Tables and embedded media set the **Open in browser** fallback, as do items too complex to render.
 
 ### 6.4 Rate limits and etiquette
 Poll no more often than every 60 s; back off exponentially on 429/5xx; send a
