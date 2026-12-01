@@ -120,6 +120,95 @@ public sealed partial class TimelineViewModel : ObservableObject
         }
     }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPendingPill), nameof(PendingPillText), nameof(PendingPillAutomationName))]
+    private int _pendingCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PendingPillText), nameof(PendingPillAutomationName))]
+    private bool _pendingHasGap;
+
+    public bool ShowPendingPill => PendingCount > 0;
+
+    public string PendingPillText => PendingHasGap
+        ? $"{PendingCount}+ new posts"
+        : PendingCount == 1 ? "1 new post" : $"{PendingCount} new posts";
+
+    public string PendingPillAutomationName => $"{PendingPillText}. Show them";
+
+    /// <summary>How long the poll loop waits next (SPEC.md §6.4 back-off included).</summary>
+    public TimeSpan NextPollDelay => _schedule.NextDelay;
+
+    [RelayCommand]
+    private void ShowPending()
+    {
+        if (RevealPending())
+        {
+            ScrollToTopRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        SyncFromBuffer();
+    }
+
+    /// <summary>One poll: fetches newer posts into the pending set. Never touches
+    /// <see cref="Items"/>, except on an empty list, where there's nothing to disturb. Before a
+    /// first successful load it performs the load instead, so launching offline recovers by itself.
+    /// Failures show <see cref="RefreshErrorMessage"/> and back off; only the caller's own
+    /// cancellation escapes.</summary>
+    public async Task PollOnceAsync(CancellationToken cancellationToken)
+    {
+        if (_credentials.TryGet(CredentialAccounts.Default) is null || IsLoading || IsRefreshing)
+        {
+            return;
+        }
+
+        if (!_buffer.HasLoaded)
+        {
+            await LoadAsync(cancellationToken).ConfigureAwait(true);
+            return;
+        }
+
+        try
+        {
+            await FetchNewerAsync(cancellationToken).ConfigureAwait(true);
+            if (Items.Count == 0)
+            {
+                RevealPending();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            RecordRefreshFailure(ex);
+        }
+        finally
+        {
+            SyncFromBuffer();
+            UpdateRelativeTimes();
+        }
+    }
+
+    /// <summary>Polls on <see cref="NextPollDelay"/> until <paramref name="cancellationToken"/>
+    /// is cancelled, then completes normally. <see cref="PollOnceAsync"/> handles every other
+    /// failure itself.</summary>
+    public async Task RunPollingAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(_schedule.NextDelay, _time, cancellationToken).ConfigureAwait(true);
+                await PollOnceAsync(cancellationToken).ConfigureAwait(true);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
     [RelayCommand]
     private async Task LoadAsync(CancellationToken cancellationToken)
     {
@@ -137,7 +226,7 @@ public sealed partial class TimelineViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            _schedule.RecordFailure((ex as MicropubException)?.RetryAfter);
+            _schedule.RecordFailure(ClampedRetryAfter(ex));
             LoadErrorMessage = ComposerErrorMessages.Describe(ex);
             _logger.LogWarning(ex, "Loading the timeline failed");
         }
@@ -243,9 +332,13 @@ public sealed partial class TimelineViewModel : ObservableObject
         RefreshErrorMessage = null;
     }
 
+    // A bogus Retry-After must not park polling for days (Task 5 review).
+    private static TimeSpan? ClampedRetryAfter(Exception ex)
+        => (ex as MicropubException)?.RetryAfter is { } wait ? TimeSpan.FromTicks(Math.Min(wait.Ticks, TimeSpan.FromHours(24).Ticks)) : null;
+
     private void RecordRefreshFailure(Exception ex)
     {
-        _schedule.RecordFailure((ex as MicropubException)?.RetryAfter);
+        _schedule.RecordFailure(ClampedRetryAfter(ex));
         RefreshErrorMessage = ComposerErrorMessages.Describe(ex);
         _logger.LogWarning(ex, "Checking for new posts failed");
     }
@@ -288,6 +381,8 @@ public sealed partial class TimelineViewModel : ObservableObject
     private void SyncFromBuffer()
     {
         ReachedEnd = _buffer.ReachedEnd;
+        PendingCount = _buffer.Pending.Count;
+        PendingHasGap = _buffer.PendingHasGap;
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(ShowEndOfFeed));
         LoadOlderCommand.NotifyCanExecuteChanged();
