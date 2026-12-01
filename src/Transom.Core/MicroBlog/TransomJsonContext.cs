@@ -9,6 +9,7 @@ namespace Transom.Core.MicroBlog;
 [JsonSerializable(typeof(AccountInfo))]
 [JsonSerializable(typeof(ApiErrorResponse))]
 [JsonSerializable(typeof(PublishResponseBody))]
+[JsonSerializable(typeof(JsonFeed))]
 public sealed partial class TransomJsonContext : JsonSerializerContext
 {
 }
