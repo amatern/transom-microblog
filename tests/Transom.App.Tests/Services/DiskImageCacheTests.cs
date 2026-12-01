@@ -193,4 +193,187 @@ public sealed class DiskImageCacheTests : IDisposable
         Assert.NotNull(await other);
         Assert.Single(handler.Requests);
     }
+
+    [Fact]
+    public async Task AlreadyCancelledCaller_Throws_AndStartsNoDownload()
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(Image(10)));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Build(handler).GetLocalUriAsync(AvatarUrl, cts.Token));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    // Racing callers must not each start a download (GetOrAdd may run its factory several times).
+    [Fact]
+    public async Task ManyParallelCallersForOneUrl_MakeExactlyOneRequest_AndAllGetTheFile()
+    {
+        var gate = new TaskCompletionSource();
+        var handler = new StubHttpMessageHandler(async _ =>
+        {
+            await gate.Task;
+            return Image(10);
+        });
+        var cache = Build(handler);
+        using var start = new ManualResetEventSlim(false);
+
+        var callers = Enumerable.Range(0, 32)
+            .Select(_ => Task.Run(() =>
+            {
+                start.Wait();
+                return cache.GetLocalUriAsync(AvatarUrl, CancellationToken.None);
+            }))
+            .ToList();
+        start.Set();
+        await Task.Delay(200);
+        gate.SetResult();
+
+        var results = await Task.WhenAll(callers);
+
+        Assert.All(results, r => Assert.NotNull(r));
+        Assert.Single(results.Distinct());
+        Assert.Single(handler.Requests);
+
+        // A later caller is a plain cache hit, not another download.
+        Assert.Equal(results[0], await cache.GetLocalUriAsync(AvatarUrl, CancellationToken.None));
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
+    public async Task BodyThatNeverCompletes_TimesOut_ReturnsNull_LeavesNoPartFile_AndALaterCallRetries()
+    {
+        var calls = 0;
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                var hung = new StreamContent(new HangingStream());
+                hung.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = hung });
+            }
+
+            return Task.FromResult(Image(10));
+        });
+        var cache = new DiskImageCache(new StubHttpClientFactory(handler), _folder, NullLogger<DiskImageCache>.Instance, TimeProvider.System, downloadTimeout: TimeSpan.FromMilliseconds(300));
+
+        var first = await cache.GetLocalUriAsync(AvatarUrl, CancellationToken.None);
+
+        Assert.Null(first);
+        Assert.Empty(Directory.GetFiles(_folder, "*.part"));
+
+        var second = await cache.GetLocalUriAsync(AvatarUrl, CancellationToken.None);
+
+        Assert.NotNull(second);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task EmptyBody_ReturnsNull_AndCachesNothing()
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(Image(0)));
+
+        Assert.Null(await Build(handler).GetLocalUriAsync(AvatarUrl, CancellationToken.None));
+        Assert.Empty(Directory.GetFiles(_folder));
+    }
+
+    [Fact]
+    public async Task ZeroLengthCachedFile_IsAMiss_AndIsDownloadedAgain()
+    {
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(Image(10)));
+        var first = await Build(handler).GetLocalUriAsync(AvatarUrl, CancellationToken.None);
+        await File.WriteAllBytesAsync(new Uri(first!).LocalPath, []);
+
+        var again = await Build(handler).GetLocalUriAsync(AvatarUrl, CancellationToken.None);
+
+        Assert.NotNull(again);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(10, new FileInfo(new Uri(again).LocalPath).Length);
+    }
+
+    // The UI may have a file open when it is evicted; that must not fail the fresh download.
+    [Fact]
+    public async Task EvictingALockedFile_DoesNotFailTheFreshDownload()
+    {
+        var time = new FakeTimeProvider();
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(Image(100)));
+        var cache = Build(handler, capacityBytes: 250, time: time);
+        var first = await cache.GetLocalUriAsync("https://img.example/1.jpg", CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await cache.GetLocalUriAsync("https://img.example/2.jpg", CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        string? third;
+        using (new FileStream(new Uri(first!).LocalPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            third = await cache.GetLocalUriAsync("https://img.example/3.jpg", CancellationToken.None);
+        }
+
+        Assert.NotNull(third);
+        Assert.True(File.Exists(new Uri(third).LocalPath));
+        Assert.True(File.Exists(new Uri(first!).LocalPath));
+
+        // The locked file stayed in the index (oldest), so the next download evicts it.
+        time.Advance(TimeSpan.FromSeconds(1));
+        await cache.GetLocalUriAsync("https://img.example/4.jpg", CancellationToken.None);
+        Assert.False(File.Exists(new Uri(first!).LocalPath));
+    }
+
+    // A locked leftover .part must not abort the startup scan and leave the index half-built.
+    [Fact]
+    public async Task StartupScan_SurvivesALockedFile_AndStillIndexesTheRest()
+    {
+        Directory.CreateDirectory(_folder);
+        var older = Path.Combine(_folder, "aaaa.jpg");
+        var newer = Path.Combine(_folder, "bbbb.jpg");
+        await File.WriteAllBytesAsync(older, new byte[100]);
+        await File.WriteAllBytesAsync(newer, new byte[100]);
+        File.SetLastWriteTimeUtc(older, DateTime.UtcNow.AddDays(-2));
+        File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddDays(-1));
+        var locked = Path.Combine(_folder, "cccc.part");
+        using var hold = new FileStream(locked, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+        var handler = new StubHttpMessageHandler(_ => Task.FromResult(Image(100)));
+
+        var result = await Build(handler, capacityBytes: 250).GetLocalUriAsync(AvatarUrl, CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.False(File.Exists(older));
+        Assert.True(File.Exists(newer));
+    }
+
+    private sealed class HangingStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
