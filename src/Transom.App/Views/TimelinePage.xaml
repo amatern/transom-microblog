@@ -32,6 +32,17 @@
                 <SymbolIcon Symbol="Refresh" />
             </Button>
             <ProgressRing Width="20" Height="20" IsActive="{x:Bind ViewModel.IsRefreshing, Mode=OneWay}" />
+            <!-- In the header row, after Refresh and before the list: the row is always there, so the pill
+                 never covers post text or shifts the list, and Tab follows reading order. -->
+            <Button
+                VerticalAlignment="Center"
+                Style="{StaticResource AccentButtonStyle}"
+                CornerRadius="16"
+                Content="{x:Bind ViewModel.PendingPillText, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind ViewModel.PendingPillAutomationName, Mode=OneWay}"
+                AutomationProperties.LiveSetting="Polite"
+                Visibility="{x:Bind ViewModel.ShowPendingPill, Mode=OneWay}"
+                Command="{x:Bind ViewModel.ShowPendingCommand}" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Spacing="8">
@@ -159,18 +170,6 @@
                     </StackPanel>
                 </ListView.Footer>
             </ListView>
-
-            <Button
-                VerticalAlignment="Top"
-                HorizontalAlignment="Center"
-                Margin="0,8,0,0"
-                Style="{StaticResource AccentButtonStyle}"
-                CornerRadius="16"
-                Content="{x:Bind ViewModel.PendingPillText, Mode=OneWay}"
-                AutomationProperties.Name="{x:Bind ViewModel.PendingPillAutomationName, Mode=OneWay}"
-                AutomationProperties.LiveSetting="Polite"
-                Visibility="{x:Bind ViewModel.ShowPendingPill, Mode=OneWay}"
-                Command="{x:Bind ViewModel.ShowPendingCommand}" />
 
             <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="40" Height="40" />
 
