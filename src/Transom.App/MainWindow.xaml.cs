@@ -31,7 +31,8 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets/AppIcon.ico");
 
-        ContentFrame.Navigate(typeof(ComposerPage));
+        ContentFrame.Navigate(typeof(TimelinePage));
+        NavView.SelectedItem = TimelineNavItem;
 
         _account.PropertyChanged += (_, _) => UpdateAccountFooter();
         UpdateAccountFooter();
@@ -58,6 +59,7 @@ public sealed partial class MainWindow : Window
         var tag = (args.InvokedItemContainer as NavigationViewItem)?.Tag as string;
         ContentFrame.Navigate(tag switch
         {
+            "Timeline" => typeof(TimelinePage),
             "Settings" => typeof(SettingsPage),
             _ => typeof(ComposerPage),
         });
