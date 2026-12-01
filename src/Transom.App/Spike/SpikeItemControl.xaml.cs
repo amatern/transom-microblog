@@ -16,7 +16,7 @@ public sealed partial class SpikeItemControl : UserControl
         Header.Text = display + (string.IsNullOrWhiteSpace(item.Username) ? "" : "  @" + item.Username);
         Avatar.DisplayName = display;
         Avatar.ProfilePicture = null; // clear immediately: a recycled container must not show the old person
-        if (Uri.TryCreate(item.Avatar, UriKind.Absolute, out var av))
+        if (Uri.TryCreate(item.Avatar, UriKind.Absolute, out var av) && (av.Scheme == Uri.UriSchemeHttp || av.Scheme == Uri.UriSchemeHttps))
         {
             Avatar.ProfilePicture = new BitmapImage { UriSource = av, DecodePixelWidth = 80 };
         }

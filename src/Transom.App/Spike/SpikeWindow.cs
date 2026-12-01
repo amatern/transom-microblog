@@ -203,16 +203,19 @@ internal sealed class SpikeWindow : Window
                 : Microsoft.Web.WebView2.Core.CoreWebView2PreferredColorScheme.Auto;
             core.NavigationStarting += (s, e) =>
             {
-                if (e.Uri.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                // Only the initial NavigateToString document may load in the view; every link goes to the browser.
+                if (e.Uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || e.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
                 {
-                    e.Cancel = true;
-                    _ = Launcher.LaunchUriAsync(new Uri(e.Uri));
+                    return;
                 }
+
+                e.Cancel = true;
+                OpenIfWeb(e.Uri);
             };
             core.NewWindowRequested += (s, e) =>
             {
                 e.Handled = true;
-                _ = Launcher.LaunchUriAsync(new Uri(e.Uri));
+                OpenIfWeb(e.Uri);
             };
             core.WebMessageReceived += (_, e) =>
             {
@@ -234,6 +237,14 @@ internal sealed class SpikeWindow : Window
         {
             Record("error", "text", "webview init: " + ex.Message);
             _rendered.TrySetException(ex);
+        }
+    }
+
+    private static void OpenIfWeb(string uri)
+    {
+        if (Uri.TryCreate(uri, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps))
+        {
+            _ = Launcher.LaunchUriAsync(u);
         }
     }
 
