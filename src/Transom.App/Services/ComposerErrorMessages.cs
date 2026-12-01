@@ -14,6 +14,7 @@ public static class ComposerErrorMessages
     {
         MicropubException { StatusCode: null } => "You appear to be offline. Check your connection and try again.",
         MicropubException { StatusCode: HttpStatusCode.Unauthorized } => "Your app token was rejected. Paste a new one in Settings.",
+        MicropubException { StatusCode: HttpStatusCode.TooManyRequests } => "Micro.blog asked Transom to slow down. It'll try again in a few minutes.",
         MicropubException ex => ex.Message,
         _ => exception.Message,
     };

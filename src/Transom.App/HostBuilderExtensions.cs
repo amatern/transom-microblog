@@ -77,6 +77,9 @@ internal static class HostBuilderExtensions
                 sp.GetRequiredService<ICredentialStore>(),
                 CredentialAccounts.Default));
 
+            services.AddSingleton<ILinkOpener, LauncherLinkOpener>();
+            services.AddSingleton<IClipboardService, ClipboardService>();
+            services.AddTransient<TimelineViewModel>();
             services.AddTransient<ComposerViewModel>();
             services.AddTransient<SettingsViewModel>();
         });

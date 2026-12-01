@@ -38,4 +38,12 @@ public class ComposerErrorMessagesTests
 
         Assert.Equal("No Micro.blog account is signed in.", ComposerErrorMessages.Describe(ex));
     }
+
+    [Fact]
+    public void Describe_TooManyRequests_ExplainsTheSlowDown()
+    {
+        var ex = new MicropubException(HttpStatusCode.TooManyRequests, "Request failed.");
+
+        Assert.Equal("Micro.blog asked Transom to slow down. It'll try again in a few minutes.", ComposerErrorMessages.Describe(ex));
+    }
 }
