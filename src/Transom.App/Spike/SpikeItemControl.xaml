@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="Transom.App.Spike.SpikeItemControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Padding="12,10" ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <PersonPicture x:Name="Avatar" Width="40" Height="40" VerticalAlignment="Top" />
+        <StackPanel Grid.Column="1" Spacing="4">
+            <TextBlock x:Name="Header" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            <RichTextBlock x:Name="Body" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+            <TextBlock x:Name="Note" Visibility="Collapsed" Text="Part of this post can't be shown here" Opacity="0.7" />
+            <StackPanel x:Name="Thumbs" Orientation="Horizontal" Spacing="6" />
+        </StackPanel>
+    </Grid>
+</UserControl>

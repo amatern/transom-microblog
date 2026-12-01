@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
@@ -64,6 +64,13 @@ public partial class App : Application
         Host = Microsoft.Extensions.Hosting.Host.CreateDefaultBuilder()
             .ConfigureTransomServices()
             .Build();
+
+        var spikeMode = Spike.SpikeLauncher.ReadMode();
+        if (spikeMode is not null)
+        {
+            _ = Spike.SpikeLauncher.RunAsync(spikeMode, w => _window = w);
+            return;
+        }
 
         _window = new MainWindow();
         MainWindowInstance = _window;
