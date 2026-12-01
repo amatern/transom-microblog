@@ -387,4 +387,25 @@ public class HtmlContentParserTests
         Assert.Equal("https://cdn.example/x", Assert.IsType<RichLink>(Assert.Single(SingleParagraph(content).Inlines)).Href);
         Assert.Equal("https://cdn.example/i.png", Assert.Single(content.Images).Url);
     }
+
+    [Theory]
+    [InlineData("<p>what we're <em>for</em> is more important</p>")]
+    [InlineData("<p>what we're <em>for</em>\n is more important</p>")]
+    [InlineData("<p>what we're <i>for</i> is more important</p>")]
+    public void Whitespace_AroundInlineElements_IsKept(string html)
+    {
+        var inlines = SingleParagraph(HtmlContentParser.Parse(html)).Inlines;
+
+        Assert.Equal("what we're for is more important", string.Concat(inlines.OfType<RichText>().Select(t => t.Text)));
+        Assert.Contains(new RichText("for", RichStyle.Italic), inlines);
+    }
+
+    [Fact]
+    public void Whitespace_BetweenAdjacentInlineElements_IsKept()
+    {
+        var inlines = SingleParagraph(HtmlContentParser.Parse("<p><em>a</em> <strong>b</strong> <a href=\"https://x.example/\">c</a> d</p>")).Inlines;
+
+        Assert.Equal("a b ", string.Concat(inlines.OfType<RichText>().Select(t => t.Text)).Substring(0, 4));
+        Assert.Equal(" d", ((RichText)inlines[^1]).Text);
+    }
 }
