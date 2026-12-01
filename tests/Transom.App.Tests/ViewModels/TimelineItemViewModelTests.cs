@@ -104,4 +104,22 @@ public class TimelineItemViewModelTests
     {
         Assert.True(Build("<p>Watch</p><iframe src=\"https://v.example/\"></iframe>").ShowUnsupportedContentNotice);
     }
+
+    // The URL comes from the feed: nothing but http(s) may be launched.
+    [Theory]
+    [InlineData("file:///C:/Windows/System32/calc.exe")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("ms-settings:privacy")]
+    [InlineData(@"\\server\share\x")]
+    [InlineData("not a url")]
+    public async Task NonHttpUrl_CannotBeOpenedOrCopied(string url)
+    {
+        var links = new FakeLinkOpener();
+        var item = Build(url: url, links: links);
+
+        Assert.False(item.OpenInBrowserCommand.CanExecute(null));
+        Assert.False(item.CopyLinkCommand.CanExecute(null));
+        await item.OpenInBrowserCommand.ExecuteAsync(null);
+        Assert.Empty(links.Opened);
+    }
 }

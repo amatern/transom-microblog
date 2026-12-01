@@ -78,14 +78,18 @@ public sealed partial class TimelineItemViewModel : ObservableObject
         AbsoluteTime = TimeText.Absolute(_item.Published, now, CultureInfo.CurrentCulture);
     }
 
-    private bool HasUrl() => Uri.TryCreate(_item.Url, UriKind.Absolute, out _);
+    // The URL comes from the feed, so only http(s) may be opened or copied: a post must never be
+    // able to launch another protocol handler (file:, ms-*, javascript:, ...).
+    private bool HasUrl() => Uri.TryCreate(_item.Url, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
     [RelayCommand(CanExecute = nameof(HasUrl))]
     private async Task OpenInBrowserAsync(CancellationToken cancellationToken)
     {
         try
         {
-            if (!await _links.OpenAsync(new Uri(_item.Url!), cancellationToken).ConfigureAwait(true))
+            // CanExecute doesn't stop ExecuteAsync(), so the scheme check is repeated here.
+            if (!HasUrl() || !await _links.OpenAsync(new Uri(_item.Url!), cancellationToken).ConfigureAwait(true))
             {
                 _reportError("Couldn't open the post in your browser.");
             }
