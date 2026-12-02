@@ -61,7 +61,9 @@ public class MicropubClientUploadMediaTests
         using var data = new MemoryStream(new byte[50_000]);
         var reported = new List<double>();
 
-        await client.UploadMediaAsync("test-token", MediaEndpoint, data, "photo.jpg", "image/jpeg", new Progress<double>(reported.Add), CancellationToken.None);
+        // Progress<T> delivers through Post(), so on a slow runner the callback can land after this
+        // method returns (CI run 36 saw an empty list). A synchronous sink makes the assertion exact.
+        await client.UploadMediaAsync("test-token", MediaEndpoint, data, "photo.jpg", "image/jpeg", new SynchronousProgress<double>(reported.Add), CancellationToken.None);
 
         Assert.Contains(1.0, reported);
     }

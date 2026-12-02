@@ -40,13 +40,4 @@ public class ProgressReportingStreamTests
 
         Assert.Equal(100, read);
     }
-
-    private sealed class SynchronousProgress<T> : IProgress<T>
-    {
-        private readonly Action<T> _report;
-
-        public SynchronousProgress(Action<T> report) => _report = report;
-
-        public void Report(T value) => _report(value);
-    }
 }
