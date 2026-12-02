@@ -1,0 +1,47 @@
+{
+  "version": "https://jsonfeed.org/version/1",
+  "title": "Micro.blog - Timeline",
+  "home_page_url": "https://micro.blog/",
+  "feed_url": "https://micro.blog/posts/timeline",
+  "items": [
+    {
+      "id": "1003",
+      "content_html": "<p>Morning walk by the harbour. <a href=\"https://micro.blog/bob\">@bob</a> you'd like this.</p><img src=\"https://alice.example.blog/uploads/2026/harbour.jpg\" width=\"600\" height=\"450\" alt=\"Boats moored in a calm harbour at sunrise\">",
+      "url": "https://alice.example.blog/2026/09/27/morning-walk.html",
+      "date_published": "2026-09-27T14:05:00+00:00",
+      "author": {
+        "name": "Alice Example",
+        "url": "https://alice.example.blog/",
+        "avatar": "https://avatars.example/alice.jpg",
+        "_microblog": { "username": "alice" }
+      },
+      "_microblog": { "date_relative": "5 m", "date_timestamp": 1790517900, "is_favorite": false, "is_bookmark": false, "is_deletable": false, "is_conversation": true, "is_linkpost": false, "is_mention": false }
+    },
+    {
+      "id": "1002",
+      "content_html": "<blockquote><p>Simplicity is prerequisite for reliability.</p></blockquote><p>Still true.</p>",
+      "url": "https://bob.example.blog/2026/09/27/still-true.html",
+      "date_published": "2026-09-27T13:40:00+00:00",
+      "author": {
+        "name": "Bob Sample",
+        "url": "https://bob.example.blog/",
+        "avatar": "https://avatars.example/bob.jpg",
+        "_microblog": { "username": "bob" }
+      },
+      "_microblog": { "date_relative": "30 m", "date_timestamp": 1790516400, "is_favorite": false, "is_bookmark": false, "is_deletable": false, "is_conversation": false, "is_linkpost": false, "is_mention": false }
+    },
+    {
+      "id": "1001",
+      "content_html": "<p>Short one. ☕</p>",
+      "url": "https://carol.example.blog/2026/09/27/short.html",
+      "date_published": "2026-09-27T12:00:00+00:00",
+      "author": {
+        "name": "Carol Test",
+        "url": "https://carol.example.blog/",
+        "avatar": "https://avatars.example/carol.jpg",
+        "_microblog": { "username": "carol" }
+      },
+      "_microblog": { "date_relative": "2 h", "date_timestamp": 1790510400, "is_favorite": false, "is_bookmark": false, "is_deletable": false, "is_conversation": false, "is_linkpost": false, "is_mention": false }
+    }
+  ]
+}

@@ -62,8 +62,21 @@ body, image thumbnails (click → full-size viewer), actions: **Reply**, **Conve
 Behaviours:
 - Infinite scroll downward (`before_id`); pull/refresh button and auto-poll every 2 min
   (`since_id`). New items appear behind a "N new posts" pill; scroll position is preserved.
+  Decided in M3 (2026-12-01, after trying it): **new posts wait behind the pill even when the list
+  is scrolled to the top**; nothing is revealed automatically, so the post under your eyes never
+  moves. The pill sits in the Timeline header row (never over post text); Refresh, F5 or Ctrl+R
+  reveals pending posts. If a poll returns a full page of new posts there may be a gap before
+  them: the pill then says "N+ new posts" and revealing replaces the list with the newest page
+  instead of splicing it in.
 - Clicking @mentions opens that user's posts in-app; links open in the default browser.
-- Unread position remembered per feed across restarts.
+- Unread position remembered per feed across restarts. **Later (not built in M3).**
+
+Timeline items deferred from M3, to pick up later:
+- Remember the unread position per feed across restarts.
+- Cold start from a cached first page, so the list shows instantly while the network call runs.
+  (Cold start currently waits for the first network page; see §10.)
+- Mastodon custom-emoji shortcodes in display names show as plain text, e.g. `cygnoir :prami_pride:`.
+  Micro.blog's feed gives no emoji images for them; render or strip them when Mastodon support lands.
 
 ### 4.2 Composer
 - Multi-line text box, Markdown supported. Live character count; **Title** field appears
@@ -102,12 +115,13 @@ Transom.sln
 │   ├─ Providers/           IBlogProvider, ITimelineProvider, capabilities
 │   ├─ MicroBlog/           Micropub + JSON API clients, DTOs
 │   ├─ Media/               IImageProcessor abstraction
+│   ├─ Rendering/           HTML → RichContent parser (HtmlAgilityPack)
 │   ├─ Drafts/              local draft store (JSON files)
 │   └─ Models/              Post, TimelineItem, Author, MediaItem, Draft, BlogInfo
 ├─ src/Transom.App         WinUI 3 app (Windows App SDK, packaged MSIX)
 │   ├─ Views/ ViewModels/   MVVM (CommunityToolkit.Mvvm)
 │   ├─ Services/            credentials, image processing, tray, hotkey, notifications
-│   └─ Rendering/           HTML → RichTextBlock converter
+│   └─ Rendering/           RichContent → RichTextBlock renderer
 └─ tests/Transom.Core.Tests  xUnit; HTTP mocked
 ```
 
@@ -249,10 +263,39 @@ Responses are [JSON Feed](https://jsonfeed.org) with `_microblog` extension fiel
 
 Pagination: `count`, `before_id` (older), `since_id` (newer).
 
-Rendering: `content_html` is rendered by `Rendering/HtmlToXamlConverter` into a
-`RichTextBlock`, supporting `p, br, a, strong/b, em/i, blockquote, ul/ol/li, code, img`
+**Timeline shape confirmed (2026-12-01, real account, 5 pages / 199 posts, structure only):**
+1. **Item:** keys `id`, `url`, `content_html`, `summary`, `date_published`, `author`, `_microblog`.
+   `id` is always a JSON **string** (tolerate numbers anyway). `date_published` is ISO 8601 with a
+   numeric offset (`2026-09-27T14:05:00+00:00`). `_microblog` item keys seen: `date_relative`,
+   `date_timestamp`, `is_favorite`, `is_bookmark`, `is_conversation`, `is_deletable`, `is_linkpost`,
+   `is_mention`, `is_podcast`, `edit_url`, `note`, `syndication`, `audio`. `author` keys: `name`,
+   `url`, `avatar`, `_microblog.username`. `avatar` was present on all 199 sampled authors, so empty
+   or missing avatars are not observed in this sample but remain possible (M1 crashed on one).
+2. **Photos:** a bare `<img>` with `src alt width height class loading`, usually a top-level
+   sibling of `<p>`, occasionally inside a `<div>` or `<p>`. No `<figure>`, and no wrapping `<a>`.
+3. **`since_id`:** returns the **newest** posts newer than the id, not the ones right after it.
+   `since_id=<10th newest>&count=3` returned the 3 newest; `since_id=<newest>` returns an empty
+   `items`. So a full page from a poll may skip posts between it and what is shown (the plan's gap
+   model holds).
+4. **End of feed:** `GET /posts/timeline?before_id=1` returns an empty `items`. The end of the
+   timeline itself wasn't walked (it is thousands of posts); `before_id` pages never overlapped
+   across 5 pages. **`GET /posts/<username>` ignores `before_id`**: it returns the same newest
+   posts every time, so it cannot be paged that way (M4 needs another approach for profiles).
+   `count` there behaves oddly (default 50; `count=5` gave 10; `count=40` gave 80). Treat that
+   endpoint as unpaged and de-duplicate by id.
+5. **Maximum `count`:** 40. `count=100` and `count=200` both returned 40.
+6. **Headers:** `Server, Date, Access-Control-*, Connection, Content-Type, Content-Length`. No
+   rate-limit headers and no `Retry-After` on normal calls (none seen on 429 either: never
+   triggered).
+
+Tags in the 199 sampled posts: `p` 227, `a` 180, `img` 30, `blockquote` 11, `span` 17, `br` 9,
+`em` 6, `code` 2, `audio` 2, `strong` 1, `div` 1. No `iframe`, `video`, `table`, `ul`/`ol`, `pre`
+or `figure` appeared, so those are covered by hand-written samples only.
+
+Rendering: `content_html` is parsed by `Core/Rendering/HtmlContentParser` into `RichContent`, which
+`App/Rendering` renders into a `RichTextBlock`, supporting `p, br, a, strong/b, em/i, blockquote, ul/ol/li, code, pre, img`, h1–h6 (bold)
 (images become thumbnails below the text). Unknown tags degrade to their text. No scripts,
-no iframes. Items too complex to render get an **Open in browser** fallback.
+no iframes. Only absolute http(s) links and images survive (relative ones resolve against the post URL). Tables and embedded media set the **Open in browser** fallback, as do items too complex to render.
 
 ### 6.4 Rate limits and etiquette
 Poll no more often than every 60 s; back off exponentially on 429/5xx; send a
@@ -298,7 +341,8 @@ Rule for the codebase: **nothing outside `Providers/<name>/` may know which prov
 other than through `Capabilities` and `Limits`.
 
 ## 10. Quality bar
-- Cold start to usable timeline < 2 s on a typical machine (cached first page shown instantly).
+- Cold start to usable timeline < 2 s on a typical machine. (M3 waits for the first network page;
+  showing a cached first page instantly is deferred, see §4.1. Measured in the M3 spike: 0.7–2.7 s.)
 - Timeline scrolling stays smooth with 1,000 items (virtualized `ItemsRepeater`/`ListView`).
 - No data loss: composer text survives crashes, network failures and app closes.
 - Core library ≥ 80% line coverage; every API call has a test using recorded JSON fixtures.
@@ -312,8 +356,39 @@ other than through `Capabilities` and `Limits`.
 
 ## 12. Open questions
 1. ~~Final app name~~ — decided 2026-09-21: **Transom**, repo `transom-microblog`. Store listing: "Transom – a Micro.blog client".
-2. HTML rendering: custom RichTextBlock converter (native feel, planned) vs. one WebView2 per
-   timeline (full fidelity, heavier). Revisit after M3 spike.
+2. HTML rendering (spike 2026-12-01; **decided at Checkpoint 1, confirmed on screen at Checkpoint 2**: Narrator,
+   runtime light/dark switching and rendering of real posts all passed): a custom
+   HTML → `RichTextBlock` converter, not WebView2. Spike code is on the unmerged `m3-spike` branch.
+   Decision rule (fixed before measuring): converter wins if it (a) renders ≥ 95% of captured posts
+   with no visible content loss, (b) reaches first item ≤ 2 s cold, (c) holds median ≥ 55 fps on the
+   scripted scroll, (d) exposes text and links to a screen reader, (e) follows a runtime light/dark
+   switch. Measured on 213 items (13 hand-written constructs + 200 real posts), 1536×960 display,
+   real images over the network:
+
+   | | Converter | WebView2 (one document) |
+   |---|---|---|
+   | First item, cold, 5 launches (ms) | 2681, 1018, 660, 1564, 1487 (median 1487) | 2448, 1320, 1252, 2226, 1977 (median 1977) |
+   | Scroll fps per second, 12 s at 2,000 px/s | 60 59 59 58 59 49 55 58 60 60 58 60 (median 59, worst 49) | 60 throughout (median 60) |
+   | Private memory after load / bottom / back at top (MB) | 237 / 203 / 138 (1 process) | 315 / 498 / 521 (8 processes) |
+   | Working set at the same points (MB) | 323 / 295 / 231 | 616 / 826 / 850 |
+   | Screen reader tree (UI Automation, not Narrator) | text, links (focusable), images with names | not exposed to a generic UIA client; unverified |
+   | Document size | n/a | 116 KB for 213 items |
+
+   Not measured: Narrator itself, text selection feel, fidelity against micro.blog's own pages,
+   runtime light/dark switching (all manual, listed for the human at Checkpoint 1); more than ~213
+   items; scroll at 1,000 items. The converter's first launch was 2.7 s, the one run over the 2 s
+   bar; the other four were 0.66–1.56 s. Launch time includes the process start, not warm-up of
+   later runs. With the 4,000 px/s first attempt the converter dropped to 2–20 fps while realizing
+   items; at a realistic 2,000 px/s it didn't.
+
+   Why the converter: it meets (b)–(d) with room, uses roughly 40% of WebView2's memory at this size
+   and the gap widens with every item (the WebView document keeps all posts), and it's the only one
+   whose accessibility I could verify. WebView2 is better at fidelity and cross-post text selection
+   and would be the answer if real timelines held embeds the converter can't show; the 200 sampled
+   posts had two `<audio>` and nothing else unsupported, and unsupported posts fall back to Open in
+   browser. **Close call on (a) and (e)**: I verified them by tag coverage and design, not by eye.
+   **What would change my mind:** the human finds visible loss in more than ~5% of posts, Narrator
+   handles the converter badly, or runtime theme switching doesn't re-colour it.
 3. Should replies support images? (JSON API reply is text-only; could post via Micropub
    `in-reply-to` instead.)
 4. Toast notifications for new mentions — v1 or later?

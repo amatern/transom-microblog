@@ -37,6 +37,11 @@
             IsSettingsVisible="False"
             ItemInvoked="NavView_ItemInvoked">
             <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="TimelineNavItem" Content="Timeline" Tag="Timeline" AutomationProperties.Name="Timeline">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Home" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="New post" Tag="Composer" AutomationProperties.Name="New post">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Add" />

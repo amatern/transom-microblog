@@ -15,6 +15,10 @@ public sealed class MicropubException : Exception
 {
     public HttpStatusCode? StatusCode { get; }
 
+    /// <summary>How long the server asked us to wait (<c>Retry-After</c>), when it said; used by
+    /// the poll back-off (SPEC.md §6.4).</summary>
+    public TimeSpan? RetryAfter { get; init; }
+
     public MicropubException(HttpStatusCode? statusCode, string message, Exception? innerException = null)
         : base(message, innerException)
     {

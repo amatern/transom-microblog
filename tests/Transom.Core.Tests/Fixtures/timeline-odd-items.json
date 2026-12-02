@@ -1,0 +1,14 @@
+{
+  "items": [
+    { "id": 2005, "content_html": "<p>numeric id, blank name, empty avatar</p>", "url": "https://dan.example.blog/1", "date_published": "2026-09-27T10:00:00+00:00",
+      "author": { "name": "", "avatar": "", "_microblog": { "username": "dan" } } },
+    { "id": "2004", "content_html": "<p>no avatar field, no username</p>", "url": "https://erin.example.blog/1", "date_published": "2026-09-27T09:00:00+00:00",
+      "author": { "name": "Erin" } },
+    { "id": "2003", "content_html": "<p>no author at all</p>", "url": "https://example.blog/anon", "date_published": "2026-09-27T08:00:00+00:00" },
+    { "id": "2002", "date_published": "not a date" },
+    { "content_html": "<p>no id: cannot be paged or de-duplicated, so it is skipped</p>", "url": "https://example.blog/no-id" },
+    { "id": "2001", "content_html": "<p>whitespace avatar, object where a string belongs</p>", "url": "https://frank.example.blog/1", "date_published": "2026-09-27T07:00:00Z",
+      "author": { "name": "Frank", "avatar": "   ", "_microblog": { "username": "frank" } } },
+    { "id": { "unexpected": true }, "content_html": "<p>id of the wrong type: skipped, page survives</p>" }
+  ]
+}

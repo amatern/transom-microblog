@@ -50,12 +50,26 @@ adds images; alt text is editable after add via the tile's Alt button and the wa
 tray holds up at 10 images and in a narrow window.
 
 ## M3 — Timeline (U4)
-- [ ] JSON Feed + `_microblog` models and `TimelineClient` (timeline, paging with `before_id`/`since_id`)
-- [ ] Spike: `HtmlToXamlConverter` vs WebView2 — record decision in SPEC §12
-- [ ] Virtualized timeline list, avatars cached, relative times, image thumbnails + viewer
-- [ ] Refresh + 2-minute poll with "N new posts" pill; keep scroll position
-- [ ] Open in browser / copy link
+- [x] JSON Feed + `_microblog` models and `TimelineClient` (timeline, paging with `before_id`/`since_id`)
+- [x] Spike: `HtmlToXamlConverter` vs WebView2 — record decision in SPEC §12
+- [x] Virtualized timeline list, avatars cached, relative times, image thumbnails + viewer
+- [x] Refresh + 2-minute poll with "N new posts" pill; keep scroll position
+- [x] Open in browser / copy link
 **Done when:** I can read my timeline smoothly and scroll back a few hundred posts.
+
+**Verified manually** (2026-12-01, real account, PR #7): first load with absolute-time tooltips and
+relative times that keep updating; paging back about 300 posts (to Nov 19–21) with no duplicates and
+loading ahead of the bottom; links, text selection and copy; the "N new posts" pill at the top and
+scrolled 5 hours and 6 days back, where the reading position never moved; offline warning bar, footer
+Retry and self-recovery of the poll; fast scroll with no wrong avatars; keyboard navigation; Narrator
+on posts, buttons and the pill; navigation to New post and back; a light/dark switch while running.
+Not seen on screen, covered by tests only: the unsupported-content notice (post 101569762 was not in
+the timeline) and the no-avatar initials (no such post in the timeline).
+
+Fixed after that pass, **not yet re-checked by hand**: the pill moved into the header row so it can't
+cover text (it covered post text in the first version); Tab order is now Refresh, pill, list; the image
+viewer (opened and closed on a real photo post; Previous/Next not seen on screen, since no multi-photo
+post was in view). The reported missing space after italic text is not a parser bug (tests added).
 
 ## M4 — Conversations, replies, mentions, bookmarks (U5, U6)
 - [ ] Conversation view (`/posts/conversation`)
